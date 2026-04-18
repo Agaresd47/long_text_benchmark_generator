@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Long Text Benchmark Generator</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <section class="hero">
+        <p class="eyebrow">Local-first benchmark tool</p>
+        <h1>Long Text Benchmark Generator</h1>
+        <p class="lede">
+          Upload an <code>ai-chat-exporter.net</code> Markdown transcript or paste plain text.
+          The app keeps only the user-side transcript, generates benchmark cases, runs the
+          selected model, and returns an evaluation summary.
+        </p>
+      </section>
+
+      <section class="panel">
+        <form id="run-form">
+          <div class="grid two">
+            <label class="field">
+              <span>Transcript file (.md, .txt)</span>
+              <input id="file-input" type="file" accept=".md,.txt,.text" />
+            </label>
+            <label class="field">
+              <span>Provider</span>
+              <select id="provider" name="provider">
+                <option value="openai">OpenAI</option>
+                <option value="bedrock">Bedrock</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Transcript text fallback</span>
+            <textarea id="conversation-text" name="conversationText" rows="10" placeholder="Paste plain text here if you are not uploading a Markdown export."></textarea>
+          </label>
+
+          <div class="grid two">
+            <label class="field">
+              <span>Model</span>
+              <input id="model" name="model" type="text" />
+            </label>
+            <label class="field">
+              <span>OpenAI API key</span>
+              <input id="openai-key" name="apiKey" type="password" autocomplete="off" />
+            </label>
+          </div>
+
+          <div class="grid two provider-bedrock">
+            <label class="field">
+              <span>AWS access key id</span>
+              <input id="aws-access-key" type="password" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>AWS secret access key</span>
+              <input id="aws-secret-key" type="password" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>AWS session token (optional)</span>
+              <input id="aws-session-token" type="password" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>AWS region</span>
+              <input id="aws-region" type="text" value="us-east-2" />
+            </label>
+          </div>
+
+          <div class="actions">
+            <button id="run-button" type="submit">Run Benchmark</button>
+            <p id="status" class="status">Ready.</p>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>Parsed User-Only Transcript</h2>
+        <pre id="parsed-transcript" class="output empty">No run yet.</pre>
+      </section>
+
+      <section class="panel">
+        <h2>Analysis</h2>
+        <pre id="analysis" class="output empty">No run yet.</pre>
+      </section>
+
+      <section class="panel">
+        <h2>Generated Test Cases</h2>
+        <pre id="test-cases" class="output empty">No run yet.</pre>
+      </section>
+
+      <section class="panel">
+        <h2>Model Outputs</h2>
+        <pre id="model-results" class="output empty">No run yet.</pre>
+      </section>
+
+      <section class="panel">
+        <h2>Evaluation Summary</h2>
+        <pre id="evaluation" class="output empty">No run yet.</pre>
+      </section>
+
+      <section class="panel">
+        <h2>Timings</h2>
+        <pre id="timings" class="output empty">No run yet.</pre>
+      </section>
+    </main>
+    <script src="/static/app.js"></script>
+  </body>
+</html>
