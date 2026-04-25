@@ -22,9 +22,7 @@ Default models:
 ## Local run
 
 ```powershell
-cd C:\Users\agares\OneDrive\文档\Playground\long_text_benchmark_generator
-python -m venv .venv
-.venv\Scripts\Activate.ps1
+cd C:\Users\agares\OneDrive\0 Course\Rag\final_project\long_text_benchmark_generator
 pip install -r requirements.txt
 python run_server.py
 ```

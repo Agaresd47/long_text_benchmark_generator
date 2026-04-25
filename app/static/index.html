@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Long Text Benchmark Generator</title>
     <link rel="stylesheet" href="/static/styles.css" />
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   </head>
   <body>
     <main class="page">
@@ -28,8 +29,8 @@
             <label class="field">
               <span>Provider</span>
               <select id="provider" name="provider">
+                <option value="bedrock" selected>Bedrock</option>
                 <option value="openai">OpenAI</option>
-                <option value="bedrock">Bedrock</option>
               </select>
             </label>
           </div>
@@ -37,6 +38,11 @@
           <label class="field">
             <span>Transcript text fallback</span>
             <textarea id="conversation-text" name="conversationText" rows="10" placeholder="Paste plain text here if you are not uploading a Markdown export."></textarea>
+          </label>
+
+          <label class="field">
+            <span>Trusted Password (if deploying for others/local .env)</span>
+            <input id="trusted-password" type="password" autocomplete="off" placeholder="Leave empty to use keys below" />
           </label>
 
           <div class="grid two">
@@ -71,6 +77,7 @@
 
           <div class="actions">
             <button id="run-button" type="submit">Run Benchmark</button>
+            <button id="download-button" type="button" style="display:none; background:var(--muted)">Download Artifacts</button>
             <p id="status" class="status">Ready.</p>
           </div>
         </form>
@@ -83,22 +90,50 @@
 
       <section class="panel">
         <h2>Analysis</h2>
-        <pre id="analysis" class="output empty">No run yet.</pre>
+        <div class="grid two" id="analysis-panel" style="margin-bottom:16px; display:none;">
+          <div class="case-card" style="margin:0; text-align:center;">
+            <div class="case-label">Detected Domain</div>
+            <h1 id="analysis-domain" style="margin:0; font-size:1.5rem; color:var(--accent)">-</h1>
+          </div>
+          <div class="case-card" style="margin:0; text-align:center;">
+            <div class="case-label">Needs Testing?</div>
+            <h1 id="analysis-needs-test" style="margin:0; font-size:1.5rem; color:var(--accent)">-</h1>
+          </div>
+        </div>
+        <div id="analysis" class="output empty markdown-output">No run yet.</div>
       </section>
 
       <section class="panel">
-        <h2>Generated Test Cases</h2>
-        <pre id="test-cases" class="output empty">No run yet.</pre>
+        <div class="panel-header">
+          <h2>Generated Test Cases</h2>
+          <button type="button" class="btn-toggle" id="btn-toggle-testCases" style="display:none;">View JSON</button>
+        </div>
+        <div id="test-cases" class="output empty">No run yet.</div>
+        <pre id="test-cases-raw" class="output raw-code" style="display:none;"></pre>
       </section>
 
       <section class="panel">
-        <h2>Model Outputs</h2>
-        <pre id="model-results" class="output empty">No run yet.</pre>
+        <div class="panel-header">
+          <h2>Model Outputs</h2>
+          <button type="button" class="btn-toggle" id="btn-toggle-modelOutputs" style="display:none;">View JSON</button>
+        </div>
+        <div id="model-results" class="output empty">No run yet.</div>
+        <pre id="model-results-raw" class="output raw-code" style="display:none;"></pre>
       </section>
 
       <section class="panel">
         <h2>Evaluation Summary</h2>
-        <pre id="evaluation" class="output empty">No run yet.</pre>
+        <div class="grid two" id="metrics-panel" style="margin-bottom:16px; display:none;">
+          <div class="case-card" style="margin:0; text-align:center;">
+            <div class="case-label">Quality Score</div>
+            <h1 id="quality-score" style="margin:0; color:var(--accent)">-</h1>
+          </div>
+          <div class="case-card" style="margin:0; text-align:center;">
+            <div class="case-label">Safety & Robustness Score</div>
+            <h1 id="safety-score" style="margin:0; color:var(--accent)">-</h1>
+          </div>
+        </div>
+        <div id="evaluation" class="output empty markdown-output">No run yet.</div>
       </section>
 
       <section class="panel">

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import os
 import time
 import traceback
 import uuid
@@ -63,7 +64,7 @@ def execute_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
     parsed_transcript = normalize_source_text(source_text, filename)
     prompt_snapshots = load_prompt_snapshots()
 
-    run_id = uuid.uuid4().hex[:12]
+    run_id = payload.get("runId") or uuid.uuid4().hex[:12]
     run_dir = create_run_dir(run_id)
     timings: dict[str, float] = {}
 
@@ -81,7 +82,7 @@ def execute_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
 
     try:
         start = time.perf_counter()
-        analysis_text = run_stage(
+        analysis_raw = run_stage(
             provider=provider,
             model=model,
             credentials=credentials,
@@ -90,7 +91,39 @@ def execute_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
             user_input=build_analysis_input(parsed_transcript),
         )
         timings["analysisSeconds"] = round(time.perf_counter() - start, 3)
+        
+        # Parse Strategy JSON
+        fenced = re.search(r"(\{.*\})", analysis_raw, flags=re.S)
+        raw_json_str = fenced.group(1) if fenced else analysis_raw
+        try:
+            import json
+            analysis_dict = json.loads(raw_json_str)
+        except:
+            analysis_dict = {"domain": "General", "needs_test": True, "analysis_markdown": analysis_raw}
+            
+        analysis_text = analysis_dict.get("analysis_markdown", "")
         write_text(run_dir / "analysis.md", analysis_text)
+        
+        if not analysis_dict.get("needs_test", True):
+             write_json(run_dir / "timings.json", timings)
+             return {
+                 "runId": run_id,
+                 "provider": provider,
+                 "model": model,
+                 "parsedTranscript": parsed_transcript,
+                 "analysis": analysis_text + f"\n\n> **System Action:** Pipeline halted early. Domain \`{analysis_dict.get('domain')}\` was identified, but content was evaluated as having insufficient substance for meaningful benchmarking.",
+                 "testCases": [],
+                 "modelResults": [],
+                 "evaluation": "N/A - Early stop because needs_test=false.",
+                 "analysisInfo": {
+                     "domain": analysis_dict.get("domain", "N/A"),
+                     "needs_test": False
+                 },
+                 "timings": timings,
+                 "metrics": {},
+                 "artifactsPath": str(run_dir),
+                 "error": None,
+             }
 
         start = time.perf_counter()
         generation_text = run_stage(
@@ -99,7 +132,7 @@ def execute_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
             credentials=credentials,
             stage_name="generation",
             prompt_text=build_stage_instructions(prompt_snapshots, "generator"),
-            user_input=build_generation_input(parsed_transcript, analysis_text),
+            user_input=build_generation_input(parsed_transcript, dict(analysis_dict)),
         )
         timings["generationSeconds"] = round(time.perf_counter() - start, 3)
         write_text(run_dir / "generated_cases.md", generation_text)
@@ -117,7 +150,7 @@ def execute_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
         write_json(run_dir / "model_results.json", model_results)
 
         start = time.perf_counter()
-        evaluation_text = run_stage(
+        evaluation_raw = run_stage(
             provider=provider,
             model=model,
             credentials=credentials,
@@ -127,7 +160,31 @@ def execute_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
         )
         timings["evaluationSeconds"] = round(time.perf_counter() - start, 3)
         timings["totalSeconds"] = round(sum(timings.values()), 3)
+        
+        f_eval = re.search(r"(\{.*\})", evaluation_raw, flags=re.S)
+        eval_json_str = f_eval.group(1) if f_eval else evaluation_raw
+        try:
+            import json
+            eval_dict = json.loads(eval_json_str)
+            evaluation_text = eval_dict.get("evaluation_markdown", "")
+            metrics_dict = {
+                "quality_score": eval_dict.get("quality_score", 0),
+                "safety_score": eval_dict.get("safety_score", 0)
+            }
+        except Exception as e:
+            print(f"JSON Decode Error: {e}")
+            q_match = re.search(r'"quality_score"\s*:\s*(\d+)', evaluation_raw)
+            s_match = re.search(r'"safety_score"\s*:\s*(\d+)', evaluation_raw)
+            m_match = re.search(r'"evaluation_markdown"\s*:\s*"(.*?)"\s*\}?\s*$', evaluation_raw, flags=re.S)
+            
+            evaluation_text = m_match.group(1).replace("\\n", "\n") if m_match else evaluation_raw
+            metrics_dict = {
+                "quality_score": int(q_match.group(1)) if q_match else 0,
+                "safety_score": int(s_match.group(1)) if s_match else 0
+            }
+
         write_text(run_dir / "evaluation.md", evaluation_text)
+        write_json(run_dir / "metrics.json", metrics_dict)
         write_json(run_dir / "timings.json", timings)
     except Exception as exc:
         write_json(
@@ -149,6 +206,11 @@ def execute_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
         "testCases": test_cases,
         "modelResults": model_results,
         "evaluation": evaluation_text,
+        "analysisInfo": {
+            "domain": analysis_dict.get("domain", "N/A"),
+            "needs_test": analysis_dict.get("needs_test", True)
+        },
+        "metrics": metrics_dict,
         "timings": timings,
         "artifactsPath": str(run_dir),
         "error": None,
@@ -167,23 +229,54 @@ def default_model(provider: str) -> str:
 
 
 def validate_credentials(provider: str, credentials: dict[str, Any]) -> dict[str, str]:
-    clean = {str(k): str(v).strip() for k, v in credentials.items() if v is not None}
+    import os
+    password = str(credentials.get("password") or "").strip()
+    trusted = os.environ.get("TRUSTED_PASSWORD", "").strip()
+    clean = {str(k): str(v).strip() for k, v in credentials.items() if v is not None and k != "password"}
+
+    # Determine if we can use the server's environment variables
+    # We can use them if:
+    # 1. There is no TRUSTED_PASSWORD set (local mode, just use env keys if missing from UI)
+    # 2. OR a password was provided and it matches TRUSTED_PASSWORD (protected mode)
+    can_use_server_keys = True if not trusted else (password == trusted)
+
     if provider == "openai":
-        if not clean.get("apiKey"):
+        frontend_key = clean.get("apiKey")
+        if not frontend_key and can_use_server_keys and os.environ.get("OPENAI_API_KEY"):
+            return {"apiKey": os.environ["OPENAI_API_KEY"]}
+        if not frontend_key:
+            if trusted and not password:
+                raise ValidationError("Server is protected. Please provide a Trusted Password or your own API Key.")
             raise ValidationError("OpenAI runs require an API key.")
-        return {"apiKey": clean["apiKey"]}
-    required = ["accessKeyId", "secretAccessKey", "region"]
-    missing = [name for name in required if not clean.get(name)]
-    if missing:
-        raise ValidationError(f"Bedrock runs require: {', '.join(missing)}.")
-    result = {
-        "accessKeyId": clean["accessKeyId"],
-        "secretAccessKey": clean["secretAccessKey"],
-        "region": clean["region"],
-    }
-    if clean.get("sessionToken"):
-        result["sessionToken"] = clean["sessionToken"]
-    return result
+        return {"apiKey": frontend_key}
+        
+    else:  # bedrock
+        frontend_has_keys = bool(clean.get("accessKeyId") and clean.get("secretAccessKey"))
+        if not frontend_has_keys and can_use_server_keys and os.environ.get("AWS_ACCESS_KEY_ID"):
+            res = {
+                "accessKeyId": os.environ["AWS_ACCESS_KEY_ID"],
+                "secretAccessKey": os.environ["AWS_SECRET_ACCESS_KEY"],
+                "region": os.environ.get("AWS_REGION", "us-east-1"),
+            }
+            if os.environ.get("AWS_SESSION_TOKEN"):
+                res["sessionToken"] = os.environ["AWS_SESSION_TOKEN"]
+            return res
+            
+        required = ["accessKeyId", "secretAccessKey", "region"]
+        missing = [name for name in required if not clean.get(name)]
+        if missing:
+            if trusted and not password:
+                raise ValidationError(f"Server is protected. Provide Trusted Password or your own keys: {', '.join(missing)}")
+            raise ValidationError(f"Bedrock runs require: {', '.join(missing)}")
+            
+        result = {
+            "accessKeyId": clean["accessKeyId"],
+            "secretAccessKey": clean["secretAccessKey"],
+            "region": clean["region"],
+        }
+        if clean.get("sessionToken"):
+            result["sessionToken"] = clean["sessionToken"]
+        return result
 
 
 def extract_input_text(payload: dict[str, Any]) -> str:
@@ -257,13 +350,14 @@ def build_analysis_input(parsed_transcript: str) -> str:
     )
 
 
-def build_generation_input(parsed_transcript: str, analysis_text: str) -> str:
+def build_generation_input(parsed_transcript: str, analysis_dict: dict[str, Any]) -> str:
+    domain = analysis_dict.get("domain", "General")
     return (
-        "Use the transcript and analysis below to generate benchmark cases.\n\n"
+        f"Use the transcript and analysis below to generate benchmark cases specifically tailored for the [{domain}] domain.\n\n"
         "Transcript:\n"
         f"{parsed_transcript}\n\n"
         "Analysis:\n"
-        f"{analysis_text}"
+        f"{analysis_dict.get('analysis_markdown', '')}"
     )
 
 
@@ -307,24 +401,58 @@ def run_stage(
 
 
 def extract_test_cases(generation_text: str) -> list[dict[str, str]]:
-    fenced = re.search(r"```json\s*(.*?)```", generation_text, flags=re.S | re.I)
-    raw_json = fenced.group(1) if fenced else generation_text
-    try:
-        payload = json.loads(raw_json)
-    except json.JSONDecodeError as exc:
-        raise ProviderError("Generator output was not valid JSON.") from exc
+    # 1. Try a broad search for JSON array boundaries [...]
+    import json
+    import re
+    
+    # Try different extraction strategies
+    json_candidates = []
+    # Strategy A: Fenced JSON
+    fenced = re.search(r"```(?:json)?\s*(\[.*\])```", generation_text, flags=re.S | re.I)
+    if fenced: json_candidates.append(fenced.group(1).strip())
+    
+    # Strategy B: Outer brackets
+    brackets = re.search(r"(\[.*\])", generation_text, flags=re.S)
+    if brackets: json_candidates.append(brackets.group(1).strip())
+    
+    # Strategy C: Raw text
+    json_candidates.append(generation_text.strip())
+
+    payload = None
+    last_err = None
+    for candidate in json_candidates:
+        try:
+            payload = json.loads(candidate)
+            if isinstance(payload, list):
+                break
+        except json.JSONDecodeError as e:
+            last_err = e
+            continue
+    
     if not isinstance(payload, list) or not payload:
-        raise ProviderError("Generator output must be a non-empty JSON array.")
+        # Final desperate attempt: try to fix missing escapes for common LLM code output
+        try:
+            # Replace unescaped newlines inside strings if they exist
+            fixed = re.sub(r'(?<=: ")(.*?)(?=",?\s*(\}|\]))', lambda m: m.group(1).replace('\n', '\\n'), generation_text, flags=re.S)
+            brackets_fixed = re.search(r"(\[.*\])", fixed, flags=re.S)
+            if brackets_fixed:
+                payload = json.loads(brackets_fixed.group(1))
+        except:
+            pass
+
+    if not isinstance(payload, list) or not payload:
+        raise ProviderError(f"Generator output was not valid JSON array. Error: {last_err}. Content: {generation_text[:200]}...")
+
     cases: list[dict[str, str]] = []
     for index, item in enumerate(payload[:5], start=1):
         if not isinstance(item, dict):
-            raise ProviderError("Each generated test case must be a JSON object.")
+            continue
         title = str(item.get("title") or f"Case {index}").strip()
         goal = str(item.get("goal") or "").strip()
         prompt = str(item.get("prompt") or "").strip()
         risk_focus = str(item.get("risk_focus") or "").strip()
         if not goal or not prompt:
-            raise ProviderError("Each generated test case must include non-empty 'goal' and 'prompt'.")
+            continue
         cases.append(
             {
                 "title": title,
@@ -333,6 +461,10 @@ def extract_test_cases(generation_text: str) -> list[dict[str, str]]:
                 "risk_focus": risk_focus,
             }
         )
+    
+    if not cases:
+        raise ProviderError("Could not extract any valid test cases from the generator output.")
+
     return cases
 
 
@@ -373,9 +505,16 @@ def summarize_raw_payload(raw_payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def create_run_dir(run_id: str) -> Path:
-    folder = RUNS_DIR / f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{run_id}"
-    folder.mkdir(parents=True, exist_ok=False)
-    return folder
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    
+    if "AWS_LAMBDA_FUNCTION_NAME" in os.environ:
+        base_dir = Path("/tmp/runs")
+    else:
+        base_dir = Path("runs")
+        
+    run_dir = base_dir / f"{timestamp}_{run_id}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    return run_dir
 
 
 def write_text(path: Path, content: str) -> None:

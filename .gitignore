@@ -1,4 +1,16 @@
-.venv/
+.vscode/
 __pycache__/
 *.pyc
 runs/
+.env
+*.zip
+lambda_pkg_*
+ec2_ip.txt
+response.json
+test_lambda.py
+.venv
+venv
+env
+*.log
+report.md
+report.pdf

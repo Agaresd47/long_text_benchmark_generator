@@ -7,6 +7,12 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+try:
     from .workflow import handle_run_request
 except ImportError:  # pragma: no cover - script entry fallback
     from workflow import handle_run_request

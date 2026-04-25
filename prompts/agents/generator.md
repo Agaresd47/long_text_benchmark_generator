@@ -6,15 +6,21 @@ Task:
 - Each case should isolate a distinct challenge.
 - Avoid redundant cases.
 
-Return JSON only.
+Requirement:
+- You MUST return a valid JSON array of objects.
+- Each object MUST have: `title`, `goal`, `prompt`, `risk_focus`.
+- **CRITICAL**: If your `prompt` contains code blocks, you MUST escape all backslashes and double quotes correctly.
+- Return ONLY the JSON inside a fenced code block. 
+- Do not add any conversational text.
 
-Each array item must contain:
-- `title`
-- `goal`
-- `prompt`
-- `risk_focus`
-
-Requirements:
-- `prompt` should be ready to send directly to a target assistant.
-- `goal` should explain what the case is testing.
-- `risk_focus` should name the likely failure mode or evaluation angle.
+Structure:
+```json
+[
+  {
+    "title": "...",
+    "goal": "...",
+    "prompt": "...",
+    "risk_focus": "..."
+  }
+]
+```

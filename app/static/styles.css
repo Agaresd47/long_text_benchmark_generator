@@ -178,3 +178,14 @@ button:disabled {
     align-items: flex-start;
   }
 }
+
+.panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.panel-header h2 { margin: 0; }
+.btn-toggle { background: var(--line); color: var(--ink); padding: 6px 12px; font-size: 0.85rem; border-radius: 6px; }
+.btn-toggle:hover { background: #c5bcae; }
+.case-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.case-card:last-child { margin-bottom: 0; }
+.case-card h3 { margin: 0 0 8px; font-size: 1.1rem; color: var(--accent); }
+.case-label { font-weight: bold; font-size: 0.85rem; text-transform: uppercase; color: var(--muted); margin-top: 12px; margin-bottom: 4px; }
+.case-text { margin: 0; font-family: monospace; background: #fbfbfb; padding: 8px; border-radius: 4px; white-space: pre-wrap; font-size:0.95rem; }
+.markdown-output h1, .markdown-output h2, .markdown-output h3 { margin-top: 1.5rem; }
